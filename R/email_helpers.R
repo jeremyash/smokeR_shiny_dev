@@ -1,31 +1,18 @@
-
 # email_helpers.R
 # Purpose: Prepare standard smoke modeling email content.
 # Source: Approved RxSmoke email templates.
-# The output is plain text for initial validation.
-# HTML formatting and Outlook clipboard support will be added later.
+# Generates plain-text and formatted HTML email content
+# for editing in Shiny and copying into Outlook.
 
 
 # 1. Shared email content ----
 
-smoke_email_intro <- function(burn_name, report_url,
-                              include_pb = FALSE, pb_url = NULL) {
+smoke_email_intro <- function(burn_name) {
   
-  if (include_pb) {
-    paste0(
-      "The smoke modeling results for ", burn_name,
-      ", based on the submitted parameters, are available ",
-      "at the following links:\n\n",
-      "Smoke Report with BlueSky Playground: ", report_url, "\n",
-      "PB Piedmont – Nighttime Smoke and Superfog: ", pb_url
-    )
-  } else {
-    paste0(
-      "The smoke modeling results for ", burn_name,
-      ", based on the submitted parameters, are available ",
-      "in the Smoke Report. ", report_url
-    )
-  }
+  paste0(
+    "The smoke modeling results for ", burn_name,
+    ", based on the submitted parameters, are available below:"
+  )
 }
 
 
@@ -109,22 +96,20 @@ build_smoke_email <- function(email_data) {
     !is.na(pb_url) &&
     nzchar(pb_url)
   
-  intro <- smoke_email_intro(
-    burn_name = email_data$burn_name,
-    report_url = email_data$report_url,
-    include_pb = has_pb,
-    pb_url = pb_url
-  )
-  
+  # Assemble the introduction and BlueSky Playground section.
   sections <- c(
     "Good morning,",
-    intro,
+    smoke_email_intro(email_data$burn_name),
+    "Smoke Report with BlueSky Playground",
     smoke_email_pm_text()
   )
   
+  # Include the PB Piedmont section for Region 8.
   if (region8) {
+    
     sections <- c(
       sections,
+      "PB Piedmont",
       smoke_email_superfog_text(
         superfog = email_data$superfog,
         pb_url = if (has_pb) pb_url else NULL
@@ -132,6 +117,7 @@ build_smoke_email <- function(email_data) {
     )
   }
   
+  # Add the closing statement and signature.
   sections <- c(
     sections,
     "Please let me know if you have any questions or need anything else.",
@@ -175,12 +161,13 @@ build_smoke_email_html <- function(email_data) {
     fixed = TRUE
   )
   
-  # Construct a blue, underlined hyperlink.
+  # Construct a bold, blue, underlined hyperlink.
   make_link <- function(url, label) {
     paste0(
       '<a href="', escape_html(url),
-      '" style="color:#0563C1;text-decoration:underline;">',
-      escape_html(label),
+      '" style="color:#0563C1;text-decoration:underline;',
+      'font-weight:bold;">',
+      '<strong>', escape_html(label), '</strong>',
       '</a>'
     )
   }
@@ -197,51 +184,31 @@ build_smoke_email_html <- function(email_data) {
     !is.na(pb_url) &&
     nzchar(pb_url)
   
-  if (has_pb) {
-    
-    report_text <- paste0(
-      "Smoke Report with BlueSky Playground: ",
-      report_url
-    )
-    
-    pb_text <- paste0(
-      "PB Piedmont – Nighttime Smoke and Superfog: ",
-      pb_url
-    )
-    
-    # Format the two model links as an indented bullet list.
-    link_list <- paste0(
-      '<ul style="margin:0 0 0 24px;padding-left:16px;">',
-      '<li style="margin-bottom:4px;">',
+  # Format the Smoke Report header as a hyperlink.
+  html <- sub(
+    "\n\nSmoke Report with BlueSky Playground Model\n\n",
+    paste0(
+      "\n\n",
       make_link(report_url, "Smoke Report with BlueSky Playground"),
-      '</li>',
-      '<li>',
-      make_link(pb_url, "PB Piedmont – Nighttime Smoke and Superfog"),
-      '</li>',
-      '</ul>'
-    )
+      "\n\n"
+    ),
+    html,
+    fixed = TRUE
+  )
+  
+  # Format the PB Piedmont header for Region 8.
+  if (region8) {
     
-    # Replace both links and their surrounding blank lines.
-    html <- sub(
-      escape_html(paste0("\n\n", report_text, "\n", pb_text, "\n\n")),
-      paste0("<br>", link_list, "<br>"),
-      html,
-      fixed = TRUE
-    )
-    
-  } else {
-    
-    report_text <- paste0(
-      "Smoke Report. ",
-      report_url
-    )
+    # Link the header only when PB Piedmont results are available.
+    pb_header <- if (has_pb) {
+      make_link(pb_url, "PB Piedmont")
+    } else {
+      "<strong>PB Piedmont</strong>"
+    }
     
     html <- sub(
-      escape_html(report_text),
-      paste0(
-        make_link(report_url, "Smoke Report"),
-        "."
-      ),
+      "\n\nPB Piedmont\n\n",
+      paste0("\n\n", pb_header, "\n\n"),
       html,
       fixed = TRUE
     )
@@ -255,7 +222,7 @@ build_smoke_email_html <- function(email_data) {
     fixed = TRUE
   )
   
-  # Preserve the line break between the two model links.
+  # Preserve single line breaks.
   html <- gsub(
     "\n",
     "<br>",
@@ -263,6 +230,7 @@ build_smoke_email_html <- function(email_data) {
     fixed = TRUE
   )
   
+  # Apply consistent email styling.
   html <- paste0(
     '<div style="font-family:Arial,sans-serif;',
     'font-size:11pt;color:#222222;line-height:1.5;">',
@@ -275,4 +243,3 @@ build_smoke_email_html <- function(email_data) {
     body_html = html
   )
 }
-
