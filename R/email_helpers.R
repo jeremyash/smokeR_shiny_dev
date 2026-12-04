@@ -7,6 +7,9 @@
 
 # 1. Shared email content ----
 
+smoke_email_report_header <- "Smoke Report with BlueSky Playground"
+smoke_email_pb_header <- "PB Piedmont"
+
 smoke_email_intro <- function(burn_name) {
   
   paste0(
@@ -14,7 +17,6 @@ smoke_email_intro <- function(burn_name) {
     ", based on the submitted parameters, are available below:"
   )
 }
-
 
 # 2. Shared PM2.5 explanation ----
 
@@ -100,7 +102,7 @@ build_smoke_email <- function(email_data) {
   sections <- c(
     "Good morning,",
     smoke_email_intro(email_data$burn_name),
-    "Smoke Report with BlueSky Playground",
+    smoke_email_report_header,
     smoke_email_pm_text()
   )
   
@@ -109,7 +111,7 @@ build_smoke_email <- function(email_data) {
     
     sections <- c(
       sections,
-      "PB Piedmont",
+      smoke_email_pb_header,
       smoke_email_superfog_text(
         superfog = email_data$superfog,
         pb_url = if (has_pb) pb_url else NULL
@@ -186,10 +188,10 @@ build_smoke_email_html <- function(email_data) {
   
   # Format the Smoke Report header as a hyperlink.
   html <- sub(
-    "\n\nSmoke Report with BlueSky Playground Model\n\n",
+    paste0("\n\n", escape_html(smoke_email_report_header), "\n\n"),
     paste0(
       "\n\n",
-      make_link(report_url, "Smoke Report with BlueSky Playground"),
+      make_link(report_url, smoke_email_report_header),
       "\n\n"
     ),
     html,
@@ -201,13 +203,17 @@ build_smoke_email_html <- function(email_data) {
     
     # Link the header only when PB Piedmont results are available.
     pb_header <- if (has_pb) {
-      make_link(pb_url, "PB Piedmont")
+      make_link(pb_url, smoke_email_pb_header)
     } else {
-      "<strong>PB Piedmont</strong>"
+      paste0(
+        "<strong>",
+        escape_html(smoke_email_pb_header),
+        "</strong>"
+      )
     }
     
     html <- sub(
-      "\n\nPB Piedmont\n\n",
+      paste0("\n\n", escape_html(smoke_email_pb_header), "\n\n"),
       paste0("\n\n", pb_header, "\n\n"),
       html,
       fixed = TRUE
