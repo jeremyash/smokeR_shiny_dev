@@ -17,6 +17,7 @@ params:
   EMAIL: NA
   PHONE: NA
   RUN_ID: NA
+  ISSUED_AT: NA
   HOURLY_MAP_SELECT: NA 
   FORECAST_AQI_SELECT: NA
   SUPERFOG_SCREEN_SELECT: NA
@@ -194,7 +195,10 @@ burn_tz <- lutz::tz_lookup_coords(
   method = "fast"
 )
 
-generated_at <- lubridate::with_tz(Sys.time(), tzone = burn_tz)
+generated_at <- lubridate::with_tz(
+  params$ISSUED_AT,
+  tzone = burn_tz
+)
 
 generated_at_sen <- paste0(
   "Issued at ",
@@ -248,64 +252,43 @@ burn_kable <- tibble(vars = c("Date", "Coordinates", "Acreage", "Flaming Start",
 
 ## 2.3 Retrieve Recent Air Quality Data ----
 
-# start and end dates for pulling air quality monitor data
-startdate <- burn_info$date - lubridate::ddays(3)
-enddate <- burn_info$date - lubridate::ddays(1)
-
-
-rec_daily_df <- tryCatch(
+monitor_current_df <- tryCatch(
   expr = {
-    # pull air quality monitoring data and subset to nearest 30 monitors
-    near_30 <-
-      # Load latest monitoring data from AirNow
-      monitor_loadLatest() %>%
-      # Only retain monitors within 300km of the burn
+    # Retrieve the 30 closest monitors within 300 km of the burn.
+    near_30 <- monitor_loadLatest() %>%
       monitor_filterByDistance(
         longitude = burn_info$lon,
         latitude = burn_info$lat,
-        radius = 300000, # 300km
+        radius = 300000,
         addToMeta = TRUE
       ) %>%
-      # Order monitors by distance from target
       monitor_arrange(distanceFromTarget) %>%
-      # Only retain the 30 closest monitors
       monitor_slice_head(30)
 
-    # filter to 3 days before burn and get mean values
-    near_30_df <- near_30$data %>%
-      mutate(datetime = ymd(as_date(datetime))) %>%
-      filter(datetime >= startdate & datetime <= enddate) %>%
+    # Prepare current NowCast conditions and historical daily averages.
+    monitoring_data <- prepare_monitoring_data(
+      monitor = near_30,
+      issued_at = generated_at,
+      min_hours = 18L,
+      max_latency_hours = 4
+    )
 
-      group_by(datetime) %>%
-      summarise_all(.funs = mean, na.rm = TRUE) %>%
-      ungroup() %>%
-      gather(deviceDeploymentID, pm_val, -datetime) %>%
-      mutate(aqi_col = aqiColors(pm_val,
-                                 pollutant = c("PM2.5"),
-                                 palette = c("EPA")),
-             aqi_cat = cut(pm_val,
-                           breaks = US_AQI$breaks_AQI,
-                           labels = US_AQI$names_eng)) %>%
-      left_join(., near_30$meta, by = "deviceDeploymentID") %>%
-      mutate(siteName = str_to_title(locationName))
-
-    # Generate three-day monitoring popups once per monitor.
-    monitor_popups <- near_30_df %>%
+    # Generate monitoring popups once per monitor.
+    monitor_popups <- monitoring_data$current %>%
       group_by(deviceDeploymentID) %>%
       group_modify(
         ~ tibble(
           monitor_popup_html = build_monitor_popup(
-            mon_df = .x,
-            start_date = startdate,
-            end_date = enddate
+            current_df = .x,
+            daily_df = monitoring_data$daily %>%
+              filter(deviceDeploymentID == .y$deviceDeploymentID)
           )
         )
       ) %>%
       ungroup()
 
-    # Most recent daily AQI with monitoring popups.
-    rec_daily_df <- near_30_df %>%
-      filter(datetime == max(datetime)) %>%
+    # Assemble current monitoring conditions and associated popups.
+    monitoring_data$current %>%
       left_join(
         monitor_popups,
         by = "deviceDeploymentID"
@@ -318,19 +301,18 @@ rec_daily_df <- tryCatch(
   }
 )
 
-
 # subset to separate dfs for permanent and temporary monitors
 perm_mon_df <-
-  if ( !(is.null(rec_daily_df)) ) {
-    rec_daily_df %>%
+  if ( !(is.null(monitor_current_df)) ) {
+    monitor_current_df %>%
       dplyr::filter(deploymentType == "Permanent")
   } else {
     NULL
   }
 
 temp_mon_df <-
-  if( !(is.null(rec_daily_df)) ) {
-    rec_daily_df %>%
+  if( !(is.null(monitor_current_df)) ) {
+    monitor_current_df %>%
       dplyr::filter(deploymentType == "Temporary")
   } else {
     NULL
@@ -571,11 +553,11 @@ burn_kable
 
 ## Recent Air Quality
 
-Shown below is the recently measured air quality index (AQI) in the area. The map shows the burn location and the most recent daily AQI for nearby temporary and permanent monitors. Click on a monitor to view daily average PM<sub>2.5</sub> concentrations for the three days preceding the burn date. These measurements reflect data available when the report was generated.
+The map below shows recent air quality conditions at nearby temporary and permanent monitoring stations. Monitor colors represent the latest available PM<sub>2.5</sub> NowCast Air Quality Index (AQI) at the time of report generation. Gray markers indicate monitors without a valid NowCast within the previous four hours.
+
+Click on a monitor to view its latest NowCast and daily average PM<sub>2.5</sub> concentrations for the three completed days preceding report generation. AQI forecasts for today and tomorrow can be displayed by selecting the corresponding layers in the upper-right corner of the map. `r if (!(is.null(params$FORECAST_AQI_SELECT))) forecast_aqi_sen`
 
 For current air quality conditions, visit the [Fire and Smoke Map](https://fire.airnow.gov/).
-
-The AQI forecasts for today and tomorrow can be turned on by selecting the layer in the upper right of the map. `r if (!(is.null(params$FORECAST_AQI_SELECT))) forecast_aqi_sen`
 
 
 ```{r burn_map_aqi, out.width="100%", include=TRUE, results='asis'}
@@ -640,10 +622,10 @@ air_mon_leaflet <-
   addControl(html = html_legend, position = "bottomleft") %>%
 
   addLegend(
-    colors = US_AQI$colors_EPA,
-    labels = US_AQI$names_eng,
-    opacity = 0.75,
-    title = "AQI",
+    colors = c(US_AQI$colors_EPA, "#999999"),
+    labels = c(US_AQI$names_eng, "No recent data"),
+    opacity = 1,
+    title = "Observed AQI (NowCast)",
     position = "bottomleft"
   ) %>%
 
@@ -825,6 +807,9 @@ air_mon_leaflet <- air_mon_leaflet %>%
       makeCollapsible(symbolLegend, 'Map Symbols');
     }
   ")
+
+# Apply responsive monitoring popup behavior.
+air_mon_leaflet <- add_monitor_popup_behavior(air_mon_leaflet)
 
 ## 5.3 Display AQI Map ----
 
@@ -1074,10 +1059,11 @@ avg_leaflet <- leaflet() %>%
                     group = "Terrain") %>%
 
 
-  # add mappanes to always keep circles, then smoke on top
+  # Set layer order: population, smoke, distance circles, and monitors.
   addMapPane("pop_map", zIndex = 450) %>%
   addMapPane("smoke_map", zIndex = 460) %>%
   addMapPane("cir_map", zIndex = 470) %>%
+  addMapPane("monitor_map", zIndex = 625) %>%
 
   addLegend(
     colors = pm25_cols,
@@ -1162,6 +1148,7 @@ avg_leaflet <-
         ),
         popup = ~monitor_popup_html,
         popupOptions = popupOptions(maxWidth = 320),
+        options = markerOptions(pane = "monitor_map"),
         data = temp_mon_df
       )
   } else {
@@ -1183,6 +1170,7 @@ avg_leaflet <-
         popupOptions = popupOptions(maxWidth = 320),
         radius = 8,
         weight = 1,
+        options = pathOptions(pane = "monitor_map"),
         data = perm_mon_df
       )
   } else {
@@ -1199,11 +1187,14 @@ avg_leaflet <- avg_leaflet %>%
         [data.ymax, data.xmax]
       ];
 
-      L.imageOverlay(data.url, bounds, {
+      var smokeOverlay = L.imageOverlay(data.url, bounds, {
         opacity: 1,
         pane: 'smoke_map',
         className: 'png-raster-overlay'
-      }).addTo(map);
+      });
+
+      map.layerManager.getLayerGroup('Smoke', true)
+        .addLayer(smokeOverlay);
     }
     ",
     data = list(
@@ -1265,6 +1256,9 @@ avg_leaflet <- avg_leaflet %>%
       updateLayout();
     }
   ")
+
+# Apply responsive monitoring popup behavior.
+avg_leaflet <- add_monitor_popup_behavior(avg_leaflet)
 
 ## 6.10 Build Visual Range Map ----
 
@@ -1380,7 +1374,7 @@ if (params$HOURLY_MAP_SELECT == "Yes") {
   hourly_leaflet <- leaflet() %>%
     addTiles() %>%
     addMapPane("hourly_smoke_map", zIndex = 460) %>%
-    addMapPane("hourly_marker_map", zIndex = 700) %>%
+    addMapPane("monitor_map", zIndex = 625) %>%
     addLegend(
       colors = pm25_cols,
       labels = c("1-9", "9-35", "35-55", "55-150", "150-250", "250-350", "350-500", ">500"),
@@ -1395,45 +1389,47 @@ if (params$HOURLY_MAP_SELECT == "Yes") {
     ) %>%
     addScaleBar(position = "bottomright")
 
-  # conditional add of temporary monitors
-  hourly_leaflet <-
-    if (!is.null(temp_mon_df) && nrow(temp_mon_df) > 0) {
-      hourly_leaflet %>%
-        addMarkers(
-          lng = ~longitude,
-          lat = ~latitude,
-          icon = list(
-            iconUrl = ~icons,
-            iconSize = c(15, 15)
-          ),
-          popup = ~monitor_popup_html,
-          popupOptions = popupOptions(maxWidth = 320),
-          data = temp_mon_df
-        )
-    } else {
-      hourly_leaflet
-    }
+    # conditional add of temporary monitors
+    hourly_leaflet <-
+      if (!is.null(temp_mon_df) && nrow(temp_mon_df) > 0) {
+        hourly_leaflet %>%
+          addMarkers(
+            lng = ~longitude,
+            lat = ~latitude,
+            icon = list(
+              iconUrl = ~icons,
+              iconSize = c(15, 15)
+            ),
+            popup = ~monitor_popup_html,
+            popupOptions = popupOptions(maxWidth = 320),
+            options = markerOptions(pane = "monitor_map"),
+            data = temp_mon_df
+          )
+      } else {
+        hourly_leaflet
+      }
 
-  # conditional add of permanent monitors
-  hourly_leaflet <-
-    if (!is.null(perm_mon_df) && nrow(perm_mon_df) > 0) {
-      hourly_leaflet %>%
-        addCircleMarkers(
-          lng = ~longitude,
-          lat = ~latitude,
-          fillColor = ~aqi_col,
-          fillOpacity = 1,
-          stroke = TRUE,
-          color = "black",
-          popup = ~monitor_popup_html,
-          popupOptions = popupOptions(maxWidth = 320),
-          radius = 8,
-          weight = 1,
-          data = perm_mon_df
-        )
-    } else {
-      hourly_leaflet
-    }
+    # conditional add of permanent monitors
+    hourly_leaflet <-
+      if (!is.null(perm_mon_df) && nrow(perm_mon_df) > 0) {
+        hourly_leaflet %>%
+          addCircleMarkers(
+            lng = ~longitude,
+            lat = ~latitude,
+            fillColor = ~aqi_col,
+            fillOpacity = 1,
+            stroke = TRUE,
+            color = "black",
+            popup = ~monitor_popup_html,
+            popupOptions = popupOptions(maxWidth = 320),
+            radius = 8,
+            weight = 1,
+            options = pathOptions(pane = "monitor_map"),
+            data = perm_mon_df
+          )
+      } else {
+        hourly_leaflet
+      }
 
   hourly_leaflet <- hourly_leaflet %>%
     htmlwidgets::onRender(
@@ -1598,6 +1594,9 @@ if (params$HOURLY_MAP_SELECT == "Yes") {
       updateLayout();
     }
   ")
+
+  # Apply responsive monitoring popup behavior.
+  hourly_leaflet <- add_monitor_popup_behavior(hourly_leaflet)
 }
 
 
@@ -1834,7 +1833,7 @@ log_row <- list(
   forest = params$FOREST,
   burn_name = params$BURN_NAME,
   burn_date = burn_info$date,
-  date_issued = Sys.Date(),
+  date_issued = as.Date(generated_at, tz = burn_tz),
   lat = burn_info$lat,
   lon = burn_info$lon,
   acreage = burn_info$acres,

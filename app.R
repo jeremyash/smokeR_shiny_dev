@@ -538,8 +538,18 @@ server <- function(input, output, session) {
         meta <- report_metadata()
         
         burn_meta <- meta$burn_meta
-        issued_at <- meta$issued_at
-        report_filename <- meta$report_filename
+
+        # Establish a fresh issuance timestamp for each report.
+        issued_at <- get_burn_issued_time(
+          lat = burn_meta$lat,
+          lon = burn_meta$lon
+        )
+
+        report_filename <- make_report_filename(
+          burn_name = input$BURN_NAME,
+          date = burn_meta$burn_date,
+          issued_time = issued_at
+        )
         
         rendered_file <- file.path(tempdir(), report_filename)
         
@@ -565,6 +575,7 @@ server <- function(input, output, session) {
             if (is.na(x)) "" else trimws(x)
           },
           RUN_ID = input$RUN_ID,
+          ISSUED_AT = issued_at,
           HOURLY_MAP_SELECT = input$HOURLY_MAP_SELECT,
           FORECAST_AQI_SELECT = if (input$REGION == "08") input$FORECAST_AQI_SELECT else NULL,
           SUPERFOG_SCREEN_SELECT = if (input$REGION == "08") input$SUPERFOG_SCREEN_SELECT else NULL,
