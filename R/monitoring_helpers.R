@@ -491,7 +491,7 @@ build_monitor_popup <- function(current_df, daily_df) {
   ## 2.3 Assemble monitoring popup ----
 
   paste0(
-    '<div style="width:280px;max-width:100%;">',
+    '<div class="monitor-popup" style="width:280px;max-width:100%;">',
 
     '<div style="font-size:15px;font-weight:bold;">',
     site_name,
@@ -544,6 +544,32 @@ add_monitor_popup_behavior <- function(map_widget) {
         var activePopup = null;
         var resizeTimer = null;
         var narrowWidth = 720;
+
+        // Apply mobile-specific monitoring popup styles.
+        var popupStyles = document.createElement('style');
+
+        popupStyles.textContent = `
+          @media (max-width: 767px) {
+            .leaflet-popup-content .monitor-popup {
+              width: 238px !important;
+            }
+
+            .leaflet-popup:has(.monitor-popup)
+            .leaflet-popup-close-button {
+              width: 32px !important;
+              height: 32px !important;
+              font-size: 26px !important;
+              line-height: 32px !important;
+            }
+
+            .leaflet-popup:has(.monitor-popup)
+            .leaflet-popup-content {
+              margin-right: 32px;
+            }
+          }
+        `;
+
+        el.appendChild(popupStyles);
 
         // Restore controls to their previous visibility.
         function restoreControls() {
@@ -610,7 +636,7 @@ add_monitor_popup_behavior <- function(map_widget) {
 
           var content = e.popup.getElement();
 
-          if (!content || !content.textContent.includes('Latest NowCast')) {
+          if (!content || !content.querySelector('.monitor-popup')) {
             return;
           }
 
