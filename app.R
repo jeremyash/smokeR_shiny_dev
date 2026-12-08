@@ -813,11 +813,11 @@ server <- function(input, output, session) {
       return(build_report_link_ui(NULL))
     }
     
-    # Only display the email button for Jeremy Ash.
+    # Only display the email button for authors in the contact directory.
     email_data <- email_report_data()
     
     show_email <- !is.null(email_data) &&
-      identical(email_data$author, "Jeremy Ash") &&
+      email_data$author %in% aq_contact$name &&
       identical(email_data$report_url, report_url)
     
     tags$div(
@@ -829,7 +829,7 @@ server <- function(input, output, session) {
         actionButton(
           inputId = "prepare_email",
           label = NULL,
-          icon = icon("envelope"),
+          icon = icon("envelope", style = "font-size: 1.5em;"),
           class = "btn-sm",
           title = "Prepare email",
           `aria-label` = "Prepare email"
@@ -851,7 +851,7 @@ server <- function(input, output, session) {
     email_data <- email_report_data()
     
     req(email_data)
-    req(identical(email_data$author, "Jeremy Ash"))
+    req(email_data$author %in% aq_contact$name)
     req(identical(email_data$report_url, report_link()))
     
     email <- build_smoke_email_html(email_data)
