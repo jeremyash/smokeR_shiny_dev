@@ -119,11 +119,17 @@ build_smoke_email <- function(email_data) {
     )
   }
   
+  # Extract the selected author's first name.
+  author_first_name <- stringr::word(
+    email_data$author,
+    1
+  )
+
   # Add the closing statement and signature.
   sections <- c(
     sections,
     "Please let me know if you have any questions or need anything else.",
-    "Jeremy"
+    author_first_name
   )
   
   list(
